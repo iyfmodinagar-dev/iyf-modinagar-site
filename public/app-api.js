@@ -24,6 +24,15 @@ async function api(path, options = {}) {
   return data;
 }
 
+async function rawApi(path, file) {
+  const response = await fetch(path, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
+  const text = await response.text();
+  let data = {};
+  try { data = text ? JSON.parse(text) : {}; } catch { throw new Error('The server returned an invalid response.'); }
+  if (!response.ok) throw new Error(data.error?.message || 'Upload failed.');
+  return data;
+}
+
 function avatar(user) {
   const initial = esc((user.name || user.id || '?')[0]);
   return `<span class="av">${initial}</span>`;
@@ -120,11 +129,41 @@ async function renderHome() {
       <div class="seg">${[['week','This week'],['month','This month'],['all','All time']].map(([key, label]) => `<button class="${period === key ? 'on' : ''}" onclick="setPeriod('${key}')">${label}</button>`).join('')}</div>
       ${table(['#', 'Devotee', 'Points'], publicTop.map((person) => [person.rank, esc(person.name), person.points]))}
     </section></div>
-    ${guestEventId ? `<div class="mdl"><div class="card"><button class="mdx" onclick="guestEventId=null;guestResult='';draw()" aria-label="Close">×</button><h3>Register</h3>${guestResult ? `<div class="msg">${guestResult}</div>` : ''}<label>Your name<input id="guest-name"></label><label>Phone<input id="guest-phone" type="tel"></label><label>Number of people<input id="guest-people" type="number" min="1" max="10" value="1"></label><button class="b" onclick="guestRegister()">Register</button></div></div>` : ''}
+    ${guestEventId ? `<div class="mdl"><div class="card"><button class="mdx" onclick="guestEventId=null;guestResult='';guestPayment=null;guestAccessCode='';guestPaymentRegistrationId=null;paymentProofFile=null;draw()" aria-label="Close">×</button><h3>Register</h3>${guestResult ? `<div class="msg">${guestResult}</div>` : ''}${guestPayment?.qrUrl ? `<img src="${esc(guestPayment.qrUrl)}" alt="UPI QR code" style="max-width:220px;width:100%;height:auto"><p><b>Amount: ₹${guestPayment.amount}</b></p><label>Payment screenshot<input type="file" accept="image/jpeg,image/png,image/webp" onchange="setGuestPaymentProof(this)"></label><label>UPI/UTR reference (optional)<input id="guest-utr"></label><button class="b" onclick="submitGuestPayment()">Submit payment</button>` : `<label>Your name<input id="guest-name"></label><label>Phone<input id="guest-phone" type="tel"></label><label>Number of people<input id="guest-people" type="number" min="1" max="10" value="1"></label><button class="b" onclick="guestRegister()">Register</button>`}</div></div>` : ''}
     <footer>ISKCON Sadhana Platform</footer>`;
 }
 
 async function setPeriod(next) { period = next; await draw(); }
+
+function setGuestPaymentProof(input) { paymentProofFile = input.files?.[0] || null; }
+
+async function submitGuestPayment() {
+  if (!paymentProofFile) { guestResult = 'Please select a payment screenshot.'; await draw(); return; }
+  try {
+    await rawApi(`/api/guest/registrations/${guestPaymentRegistrationId}/screenshot`, paymentProofFile);
+    const utr = document.getElementById('guest-utr')?.value.trim() || '';
+    await api(`/api/guest/registrations/${guestPaymentRegistrationId}/payment`, { method: 'POST', body: JSON.stringify({ code: guestAccessCode, method: 'scan', utr }) });
+    guestResult = 'Payment screenshot submitted for admin approval.';
+    guestPayment = null;
+    paymentProofFile = null;
+  } catch (error) { guestResult = error.message; }
+  await draw();
+}
+
+async function setDevoteePaymentProof(input) { paymentProofFile = input.files?.[0] || null; }
+
+async function submitDevoteePayment() {
+  if (!paymentModal || !paymentProofFile) { message = 'Please select a payment screenshot.'; await draw(); return; }
+  try {
+    await rawApi(`/api/events/${paymentModal.id}/screenshot`, paymentProofFile);
+    const utr = document.getElementById('devotee-utr')?.value.trim() || '';
+    await api(`/api/events/${paymentModal.id}/payment`, { method: 'POST', body: JSON.stringify({ method: 'scan', utr }) });
+    paymentModal = null;
+    paymentProofFile = null;
+    message = 'Payment screenshot submitted for admin approval.';
+  } catch (error) { message = error.message; }
+  await draw();
+}
 function showLogin() { page = 'login'; message = ''; draw(); }
 
 async function openGuestRegistration(eventId) {
@@ -134,6 +173,11 @@ async function openGuestRegistration(eventId) {
 }
 let guestEventId = null;
 let guestResult = '';
+let guestPayment = null;
+let guestAccessCode = '';
+let guestPaymentRegistrationId = null;
+let paymentModal = null;
+let paymentProofFile = null;
 
 async function guestRegister() {
   const name = document.getElementById('guest-name').value.trim();
@@ -141,7 +185,11 @@ async function guestRegister() {
   const people = Number(document.getElementById('guest-people').value || 1);
   try {
     const result = await api(`/api/events/${guestEventId}/guest-registrations`, { method: 'POST', body: JSON.stringify({ name, phone, people }) });
+    guestAccessCode = result.accessCode;
+    guestPaymentRegistrationId = result.registration.id;
+    guestPayment = result.payment;
     guestResult = `Registration created. Keep this access code secure: <b>${esc(result.accessCode)}</b>. Use it with your phone number to check or update the registration.`;
+    if (result.payment?.qrUrl) guestResult += '<br><b>Payment required.</b> Scan the QR below and upload your screenshot.';
   } catch (error) { guestResult = esc(error.message); }
   await draw();
 }
@@ -156,11 +204,12 @@ async function renderLogin() {
 async function renderApp() {
   if (!currentUser) { await renderLogin(); return; }
   const admin = currentUser.role === 'admin';
-  const names = admin ? ['Overview', 'Devotees', 'Chain', 'Classes', 'Seva', 'Events', 'Approvals'] : ['Sadhana', 'Attendance', 'Points', 'Seva', 'Events', 'My registrations', 'Profile'];
+  const names = admin ? ['Overview', 'Devotees', 'Chain', 'Classes', 'Seva', 'Events', 'Payment', 'Approvals'] : ['Sadhana', 'Attendance', 'Points', 'Seva', 'Events', 'My registrations', 'Profile'];
   root.innerHTML = `<div class="bar"><span class="logo" style="font-size:1.5rem">ISKCON</span><span class="who">${avatar(currentUser)}${esc(currentUser.name)} <button class="b2" onclick="setPasswordModal(true);draw()">Change password</button> <button class="b2" onclick="logout()">Logout</button></span></div>
     <div class="shell"><div class="tabs">${names.map((name) => `<button class="${tab === name ? 'on' : ''}" onclick="setTab('${name}')">${name}</button>`).join('')}</div>
     <div class="wrap">${message ? `<div class="msg">${esc(message)}</div>` : ''}<div id="view"></div></div></div>
-    ${passwordModal ? `<div class="mdl"><div class="card"><h3>Change password</h3><label>Current password<input id="password-current" type="password"></label><label>New password<input id="password-next" type="password"></label><label>Confirm password<input id="password-confirm" type="password"></label><button class="b" onclick="changePassword()">Save password</button></div></div>` : ''}`;
+    ${passwordModal ? `<div class="mdl"><div class="card"><h3>Change password</h3><label>Current password<input id="password-current" type="password"></label><label>New password<input id="password-next" type="password"></label><label>Confirm password<input id="password-confirm" type="password"></label><button class="b" onclick="changePassword()">Save password</button></div></div>` : ''}
+    ${paymentModal ? `<div class="mdl"><div class="card"><button class="mdx" onclick="paymentModal=null;paymentProofFile=null;draw()" aria-label="Close">×</button><h3>Complete payment</h3>${paymentModal.qrUrl ? `<img src="${esc(paymentModal.qrUrl)}" alt="UPI QR code" style="max-width:220px;width:100%;height:auto"><p><b>Amount: ₹${paymentModal.amount || 0}</b></p>` : '<p>No QR has been added by the admin.</p>'}<label>Payment screenshot<input type="file" accept="image/jpeg,image/png,image/webp" onchange="setDevoteePaymentProof(this)"></label><label>UPI/UTR reference (optional)<input id="devotee-utr"></label><button class="b" onclick="submitDevoteePayment()">Submit payment</button></div></div>` : ''}`;
 
   const view = document.getElementById('view');
   if (!view) return;
@@ -176,6 +225,7 @@ async function renderApp() {
     else if (tab === 'Devotees') view.innerHTML = await devoteesView();
     else if (tab === 'Chain') view.innerHTML = await chainView();
     else if (tab === 'Classes') view.innerHTML = await classesView();
+    else if (tab === 'Payment') view.innerHTML = await paymentView();
     else if (tab === 'Approvals') view.innerHTML = await approvalsView();
   } catch (error) {
     view.innerHTML = `<div class="msg">${esc(error.message)}</div>`;
@@ -251,7 +301,28 @@ async function eventsView() {
     return `<h2>Events</h2><div class="card"><h3>Create event</h3><label>Name<input id="event-name" maxlength="100"></label><label>Date<input id="event-date" type="date" value="${dateInput(1)}"></label><label>Time<input id="event-time" value="6:00 PM"></label><label>Place<input id="event-place"></label><label>Points<input id="event-points" type="number" min="0" max="10000" value="10"></label><label>Fee ₹<input id="event-fee" type="number" min="0" max="100000" value="0"></label><label>Seats (0 unlimited)<input id="event-seats" type="number" min="0" max="100000" value="0"></label><label>Payment instructions<textarea id="event-info"></textarea></label><button class="b" onclick="createAdminEvent()">Create event</button></div>
       ${table(['Date', 'Event', 'Place', 'Time', 'Fee', 'Seats', 'Status'], resultAdmin.events.map((row) => [row.date, esc(row.name), esc(row.place || '-'), esc(row.time || '-'), row.fee ? `₹${row.fee}` : 'Free', row.seats || 'Unlimited', row.closed ? 'Closed' : 'Open']))}`;
   }
-  return `<h2>Events</h2>${table(['Date', 'Event', 'Place', 'Fee', 'Status'], result.events.map((row) => [row.date, esc(row.name), esc(row.place), row.fee ? `₹${row.fee}` : 'Free', row.mine ? esc(row.mine.status) : 'Not registered']))}`;
+  return `<h2>Events</h2>${table(['Date', 'Event', 'Place', 'Fee', 'Status', ''], result.events.map((row) => [row.date, esc(row.name), esc(row.place), row.fee ? `₹${row.fee}` : 'Free', row.mine ? esc(row.mine.status) : 'Not registered', row.mine ? (row.mine.canPay ? `<button class="b2" onclick="openDevoteePayment(${row.id})">Pay</button>` : '') : `<button class="b2" onclick="registerDevoteeEvent(${row.id})">Register</button>`]))}`;
+}
+
+async function registerDevoteeEvent(eventId) {
+  try {
+    const result = await api(`/api/events/${eventId}/register`, { method: 'POST', body: '{}' });
+    if (result.payment?.qrUrl) {
+      paymentModal = { id: eventId, ...result.payment };
+    } else {
+      message = 'Registered successfully.';
+    }
+  } catch (error) { message = error.message; }
+  await draw();
+}
+
+async function openDevoteePayment(eventId) {
+  try {
+    const info = await api('/api/payment-info');
+    const event = (await api('/api/events')).events.find((row) => row.id === eventId);
+    paymentModal = { id: eventId, ...info, fee: event?.fee, amount: event?.mine?.amount || event?.fee || 0 };
+  } catch (error) { message = error.message; }
+  await draw();
 }
 
 async function createAdminEvent() {
@@ -355,6 +426,27 @@ async function createClass() {
   await draw();
 }
 
+async function paymentView() {
+  const info = await api('/api/payment-info');
+  return `<h2>UPI payment scanner</h2><div class="card"><p>Upload the temple UPI QR used for paid event registrations.</p>${info.qrUrl ? `<img src="${esc(info.qrUrl)}" alt="Temple UPI QR" style="max-width:260px;width:100%;height:auto"><p><button class="b2" onclick="removePaymentQr()">Remove QR</button></p>` : '<p>No payment QR added.</p>'}<label>QR image<input type="file" accept="image/jpeg,image/png,image/webp" onchange="uploadPaymentQr(this)"></label></div>`;
+}
+
+async function uploadPaymentQr(input) {
+  const file = input.files?.[0];
+  if (!file) return;
+  try {
+    await rawApi('/api/admin/payment-qr', file);
+    message = 'Payment QR uploaded.';
+  } catch (error) { message = error.message; }
+  await draw();
+}
+
+async function removePaymentQr() {
+  try { await api('/api/admin/payment-qr', { method: 'DELETE', body: '{}' }); message = 'Payment QR removed.'; }
+  catch (error) { message = error.message; }
+  await draw();
+}
+
 async function approvalsView() {
   const result = await api('/api/admin/approvals');
   return `<h2>Payment approvals</h2>${table(['Event', 'Payer', 'Amount', 'UTR', 'Action'], result.approvals.map((row) => [esc(row.eventName), esc(row.name), `₹${row.amount}`, esc(row.utr || '-'), `<button class="b2" onclick="approveRegistration(${row.id})">Approve</button>`]))}`;
@@ -392,6 +484,14 @@ window.setUserRole = setUserRole;
 window.setUserFacilitator = setUserFacilitator;
 window.createClass = createClass;
 window.approveRegistration = approveRegistration;
+window.setGuestPaymentProof = setGuestPaymentProof;
+window.submitGuestPayment = submitGuestPayment;
+window.setDevoteePaymentProof = setDevoteePaymentProof;
+window.submitDevoteePayment = submitDevoteePayment;
+window.registerDevoteeEvent = registerDevoteeEvent;
+window.openDevoteePayment = openDevoteePayment;
+window.uploadPaymentQr = uploadPaymentQr;
+window.removePaymentQr = removePaymentQr;
 
 (async () => {
   await loadSession();
