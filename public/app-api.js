@@ -63,7 +63,7 @@ async function login() {
     tab = currentUser.role === 'admin' ? 'Overview' : 'Sadhana';
     page = 'app';
     message = result.mustChange ? 'Welcome. Set a new password before using the platform.' : '';
-    if (result.mustChange) setPasswordModal(true);
+    if (result.mustChange) openPasswordModal(true);
     await draw();
   } catch (error) {
     message = error.message;
@@ -98,7 +98,7 @@ async function changePassword() {
 }
 
 let passwordModal = false;
-function setPasswordModal(value) { passwordModal = value; }
+function openPasswordModal(value) { passwordModal = value; }
 
 async function renderHome() {
   await loadPublic();
@@ -338,7 +338,7 @@ window.openGuestRegistration = openGuestRegistration;
 window.guestRegister = guestRegister;
 window.login = login;
 window.logout = logout;
-window.setPasswordModal = (value) => { setPasswordModal(value); draw(); };
+window.setPasswordModal = (value) => { openPasswordModal(value); draw(); };
 window.changePassword = changePassword;
 window.setTab = setTab;
 window.saveSadhana = saveSadhana;
