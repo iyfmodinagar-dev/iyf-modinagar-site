@@ -156,7 +156,7 @@ async function renderLogin() {
 async function renderApp() {
   if (!currentUser) { await renderLogin(); return; }
   const admin = currentUser.role === 'admin';
-  const names = admin ? ['Overview', 'Devotees', 'Classes', 'Seva', 'Events', 'Approvals'] : ['Sadhana', 'Attendance', 'Points', 'Seva', 'Events', 'My registrations', 'Profile'];
+  const names = admin ? ['Overview', 'Devotees', 'Chain', 'Classes', 'Seva', 'Events', 'Approvals'] : ['Sadhana', 'Attendance', 'Points', 'Seva', 'Events', 'My registrations', 'Profile'];
   root.innerHTML = `<div class="bar"><span class="logo" style="font-size:1.5rem">ISKCON</span><span class="who">${avatar(currentUser)}${esc(currentUser.name)} <button class="b2" onclick="setPasswordModal(true);draw()">Change password</button> <button class="b2" onclick="logout()">Logout</button></span></div>
     <div class="shell"><div class="tabs">${names.map((name) => `<button class="${tab === name ? 'on' : ''}" onclick="setTab('${name}')">${name}</button>`).join('')}</div>
     <div class="wrap">${message ? `<div class="msg">${esc(message)}</div>` : ''}<div id="view"></div></div></div>
@@ -174,6 +174,7 @@ async function renderApp() {
     else if (tab === 'Profile') view.innerHTML = profileView();
     else if (tab === 'Overview') view.innerHTML = await overviewView();
     else if (tab === 'Devotees') view.innerHTML = await devoteesView();
+    else if (tab === 'Chain') view.innerHTML = await chainView();
     else if (tab === 'Classes') view.innerHTML = await classesView();
     else if (tab === 'Approvals') view.innerHTML = await approvalsView();
   } catch (error) {
@@ -247,16 +248,18 @@ async function eventsView() {
   const result = await api('/api/events');
   if (currentUser.role === 'admin') {
     const resultAdmin = await api('/api/admin/events');
-    return `<h2>Events</h2><div class="card"><h3>Create event</h3><label>Name<input id="event-name"></label><label>Date<input id="event-date" type="date" value="${dateInput(1)}"></label><label>Place<input id="event-place"></label><label>Fee ₹<input id="event-fee" type="number" min="0" value="0"></label><label>Seats (0 unlimited)<input id="event-seats" type="number" min="0" value="0"></label><button class="b" onclick="createEvent()">Create event</button></div>
-      ${table(['Date', 'Event', 'Place', 'Fee', 'Seats'], resultAdmin.events.map((row) => [row.date, esc(row.name), esc(row.place), row.fee, row.seats || 'Unlimited']))}`;
+    return `<h2>Events</h2><div class="card"><h3>Create event</h3><label>Name<input id="event-name" maxlength="100"></label><label>Date<input id="event-date" type="date" value="${dateInput(1)}"></label><label>Time<input id="event-time" value="6:00 PM"></label><label>Place<input id="event-place"></label><label>Points<input id="event-points" type="number" min="0" max="10000" value="10"></label><label>Fee ₹<input id="event-fee" type="number" min="0" max="100000" value="0"></label><label>Seats (0 unlimited)<input id="event-seats" type="number" min="0" max="100000" value="0"></label><label>Payment instructions<textarea id="event-info"></textarea></label><button class="b" onclick="createEvent()">Create event</button></div>
+      ${table(['Date', 'Event', 'Place', 'Time', 'Fee', 'Seats', 'Status'], resultAdmin.events.map((row) => [row.date, esc(row.name), esc(row.place || '-'), esc(row.time || '-'), row.fee ? `₹${row.fee}` : 'Free', row.seats || 'Unlimited', row.closed ? 'Closed' : 'Open']))}`;
   }
   return `<h2>Events</h2>${table(['Date', 'Event', 'Place', 'Fee', 'Status'], result.events.map((row) => [row.date, esc(row.name), esc(row.place), row.fee ? `₹${row.fee}` : 'Free', row.mine ? esc(row.mine.status) : 'Not registered']))}`;
 }
 
 async function createEvent() {
+  const name = document.getElementById('event-name').value.trim();
+  if (!name) { message = 'Enter an event name.'; await draw(); return; }
   try {
-    await api('/api/admin/events', { method: 'POST', body: JSON.stringify({ name: document.getElementById('event-name').value, date: document.getElementById('event-date').value, place: document.getElementById('event-place').value, fee: Number(document.getElementById('event-fee').value), seats: Number(document.getElementById('event-seats').value) }) });
-    message = 'Event created.';
+    await api('/api/admin/events', { method: 'POST', body: JSON.stringify({ name, date: document.getElementById('event-date').value, time: document.getElementById('event-time').value, place: document.getElementById('event-place').value, points: Number(document.getElementById('event-points').value), fee: Number(document.getElementById('event-fee').value), seats: Number(document.getElementById('event-seats').value), info: document.getElementById('event-info').value }) });
+    message = 'Event created successfully.';
   } catch (error) { message = error.message; }
   await draw();
 }
@@ -285,7 +288,32 @@ async function devoteesView() {
   return `<h2>Devotees</h2><p><small>${activeCount} active · ${users.length - activeCount} deactivated · ${users.length} total</small></p>
     <label>Search devotees<input id="devotee-search" type="search" oninput="filterDevotees(this.value)"></label>
     <div class="card"><h3>Create devotee ID</h3><label>Name<input id="user-name"></label><label>Phone<input id="user-phone"></label><label>Temple or centre<input id="user-centre" value="Main Temple"></label><label>Position<select id="user-position"><option>Visitor</option><option>Bhakta</option><option>Aspiring devotee</option><option>Shraddhavan</option><option>Bhakta-vriksha member</option><option>Initiated devotee</option></select></label><label>Facilitator<select id="user-facilitator">${options}</select></label><button class="b" onclick="createUser()">Create ID</button></div>
-    <div id="devotee-list">${table(['Name', 'ID', 'Phone', 'Position', 'Centre', 'Facilitator', 'Role', 'Status', 'Actions'], users.map((user) => [esc(user.name), esc(user.id), esc(user.phone || '-'), esc(user.position || '-'), esc(user.centre || '-'), esc(userMap.get(user.facilitatorId) || '-'), esc(user.role), user.active ? 'Active' : 'Deactivated', `<button class="b2" onclick="toggleUser('${esc(user.id)}',${user.active})">${user.active ? 'Deactivate' : 'Activate'}</button> <button class="b2" onclick="resetUserPassword('${esc(user.id)}')">Reset password</button>`]))}</div>`;
+    <div id="devotee-list">${table(['Name', 'ID', 'Phone', 'Position', 'Centre', 'Role', 'Facilitator', 'Status', 'Actions'], users.map((user) => [esc(user.name), esc(user.id), esc(user.phone || '-'), esc(user.position || '-'), esc(user.centre || '-'), `<select onchange="setUserRole('${esc(user.id)}',this.value)"><option value="mem"${user.role === 'mem' ? ' selected' : ''}>Member</option><option value="fac"${user.role === 'fac' ? ' selected' : ''}>Facilitator</option></select>`, `<select onchange="setUserFacilitator('${esc(user.id)}',this.value)">${result.users.filter((option) => option.active && option.role !== 'mem' && option.id !== user.id).map((option) => `<option value="${esc(option.id)}"${option.id === user.facilitatorId ? ' selected' : ''}>${esc(option.name)}</option>`).join('')}</select>`, user.active ? 'Active' : 'Deactivated', `<button class="b2" onclick="toggleUser('${esc(user.id)}',${user.active})">${user.active ? 'Deactivate' : 'Activate'}</button> <button class="b2" onclick="resetUserPassword('${esc(user.id)}')">Reset password</button>`]))}</div>`;
+}
+
+async function chainView() {
+  const result = await api('/api/users');
+  const people = result.users;
+  const byId = new Map(people.map((user) => [user.id, user]));
+  const children = (id) => people.filter((user) => user.facilitatorId === id);
+  const renderNode = (user, depth = 0) => {
+    const kids = children(user.id);
+    return `<li><div class="card" style="margin-left:${Math.min(depth * 18, 72)}px"><b>${esc(user.name)}</b> <small>${esc(user.role === 'admin' ? 'Admin' : user.role === 'fac' ? 'Facilitator' : 'Member')} · ${esc(user.position || '-')}</small></div>${kids.length ? `<ul>${kids.map((child) => renderNode(child, depth + 1)).join('')}</ul>` : ''}</li>`;
+  };
+  const roots = people.filter((user) => user.role === 'admin' || !byId.get(user.facilitatorId));
+  return `<h2>Facilitator chain</h2><p><small>The chain shows who guides each devotee.</small></p><ul class="tree">${roots.map((root) => renderNode(root)).join('')}</ul>`;
+}
+
+async function setUserRole(id, role) {
+  try { await api(`/api/admin/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ role }) }); message = 'User role updated.'; }
+  catch (error) { message = error.message; }
+  await draw();
+}
+
+async function setUserFacilitator(id, facilitatorId) {
+  try { await api(`/api/admin/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ facilitatorId }) }); message = 'Facilitator updated.'; }
+  catch (error) { message = error.message; }
+  await draw();
 }
 
 function filterDevotees(query) {
@@ -360,6 +388,8 @@ window.createUser = createUser;
 window.filterDevotees = filterDevotees;
 window.toggleUser = toggleUser;
 window.resetUserPassword = resetUserPassword;
+window.setUserRole = setUserRole;
+window.setUserFacilitator = setUserFacilitator;
 window.createClass = createClass;
 window.approveRegistration = approveRegistration;
 
