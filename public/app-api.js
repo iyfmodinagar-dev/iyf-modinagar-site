@@ -168,7 +168,7 @@ async function renderApp() {
     if (tab === 'Sadhana') view.innerHTML = await sadhanaView();
     else if (tab === 'Attendance') view.innerHTML = await attendanceView();
     else if (tab === 'Points') view.innerHTML = await pointsView();
-    else if (tab === 'Seva') view.innerHTML = await sevaView(false);
+    else if (tab === 'Seva') view.innerHTML = await sevaView(currentUser.role === 'admin');
     else if (tab === 'Events') view.innerHTML = await eventsView();
     else if (tab === 'My registrations') view.innerHTML = await registrationsView();
     else if (tab === 'Profile') view.innerHTML = profileView();
@@ -176,7 +176,6 @@ async function renderApp() {
     else if (tab === 'Devotees') view.innerHTML = await devoteesView();
     else if (tab === 'Classes') view.innerHTML = await classesView();
     else if (tab === 'Approvals') view.innerHTML = await approvalsView();
-    else if (tab === 'Seva') view.innerHTML = await sevaView(true);
   } catch (error) {
     view.innerHTML = `<div class="msg">${esc(error.message)}</div>`;
   }
@@ -279,14 +278,26 @@ async function overviewView() {
 
 async function devoteesView() {
   const result = await api('/api/users');
+  const users = result.users.filter((user) => user.role !== 'admin');
+  const userMap = new Map(result.users.map((user) => [user.id, user.name]));
   const options = result.users.filter((user) => user.active && user.role !== 'mem').map((user) => `<option value="${esc(user.id)}">${esc(user.name)}</option>`).join('');
-  return `<h2>Devotees</h2><div class="card"><h3>Create devotee ID</h3><label>Name<input id="user-name"></label><label>Phone<input id="user-phone"></label><label>Position<select id="user-position"><option>Visitor</option><option>Bhakta</option><option>Aspiring devotee</option><option>Shraddhavan</option><option>Bhakta-vriksha member</option><option>Initiated devotee</option></select></label><label>Facilitator<select id="user-facilitator">${options}</select></label><button class="b" onclick="createUser()">Create ID</button></div>
-    ${table(['Name', 'ID', 'Role', 'Position', 'Status', 'Actions'], result.users.filter((user) => user.role !== 'admin').map((user) => [esc(user.name), esc(user.id), esc(user.role), esc(user.position), user.active ? 'Active' : 'Deactivated', `<button class="b2" onclick="toggleUser('${esc(user.id)}',${user.active})">${user.active ? 'Deactivate' : 'Activate'}</button> <button class="b2" onclick="resetUserPassword('${esc(user.id)}')">Reset password</button>`]))}`;
+  const activeCount = users.filter((user) => user.active).length;
+  return `<h2>Devotees</h2><p><small>${activeCount} active · ${users.length - activeCount} deactivated · ${users.length} total</small></p>
+    <label>Search devotees<input id="devotee-search" type="search" oninput="filterDevotees(this.value)"></label>
+    <div class="card"><h3>Create devotee ID</h3><label>Name<input id="user-name"></label><label>Phone<input id="user-phone"></label><label>Temple or centre<input id="user-centre" value="Main Temple"></label><label>Position<select id="user-position"><option>Visitor</option><option>Bhakta</option><option>Aspiring devotee</option><option>Shraddhavan</option><option>Bhakta-vriksha member</option><option>Initiated devotee</option></select></label><label>Facilitator<select id="user-facilitator">${options}</select></label><button class="b" onclick="createUser()">Create ID</button></div>
+    <div id="devotee-list">${table(['Name', 'ID', 'Phone', 'Position', 'Centre', 'Facilitator', 'Role', 'Status', 'Actions'], users.map((user) => [esc(user.name), esc(user.id), esc(user.phone || '-'), esc(user.position || '-'), esc(user.centre || '-'), esc(userMap.get(user.facilitatorId) || '-'), esc(user.role), user.active ? 'Active' : 'Deactivated', `<button class="b2" onclick="toggleUser('${esc(user.id)}',${user.active})">${user.active ? 'Deactivate' : 'Activate'}</button> <button class="b2" onclick="resetUserPassword('${esc(user.id)}')">Reset password</button>`]))}</div>`;
+}
+
+function filterDevotees(query) {
+  const value = query.trim().toLowerCase();
+  document.querySelectorAll('#devotee-list tbody tr').forEach((row) => {
+    row.style.display = row.textContent.toLowerCase().includes(value) ? '' : 'none';
+  });
 }
 
 async function createUser() {
   try {
-    const result = await api('/api/admin/users', { method: 'POST', body: JSON.stringify({ name: document.getElementById('user-name').value, phone: document.getElementById('user-phone').value, position: document.getElementById('user-position').value, facilitatorId: document.getElementById('user-facilitator').value }) });
+    const result = await api('/api/admin/users', { method: 'POST', body: JSON.stringify({ name: document.getElementById('user-name').value, phone: document.getElementById('user-phone').value, centre: document.getElementById('user-centre').value, position: document.getElementById('user-position').value, facilitatorId: document.getElementById('user-facilitator').value }) });
     message = `Created ${result.user.id}. Temporary password: ${result.temporaryPassword}`;
   } catch (error) { message = error.message; }
   await draw();
@@ -346,6 +357,7 @@ window.doneSeva = doneSeva;
 window.assignSeva = assignSeva;
 window.createEvent = createEvent;
 window.createUser = createUser;
+window.filterDevotees = filterDevotees;
 window.toggleUser = toggleUser;
 window.resetUserPassword = resetUserPassword;
 window.createClass = createClass;
