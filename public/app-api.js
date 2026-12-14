@@ -24,8 +24,8 @@ async function api(path, options = {}) {
   return data;
 }
 
-async function rawApi(path, file) {
-  const response = await fetch(path, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
+async function rawApi(path, file, extraHeaders = {}) {
+  const response = await fetch(path, { method: 'PUT', headers: { 'Content-Type': file.type, ...extraHeaders }, body: file });
   const text = await response.text();
   let data = {};
   try { data = text ? JSON.parse(text) : {}; } catch { throw new Error('The server returned an invalid response.'); }
@@ -140,7 +140,7 @@ function setGuestPaymentProof(input) { paymentProofFile = input.files?.[0] || nu
 async function submitGuestPayment() {
   if (!paymentProofFile) { guestResult = 'Please select a payment screenshot.'; await draw(); return; }
   try {
-    await rawApi(`/api/guest/registrations/${guestPaymentRegistrationId}/screenshot`, paymentProofFile);
+    await rawApi(`/api/guest/registrations/${guestPaymentRegistrationId}/screenshot`, paymentProofFile, { 'X-Registration-Code': guestAccessCode });
     const utr = document.getElementById('guest-utr')?.value.trim() || '';
     await api(`/api/guest/registrations/${guestPaymentRegistrationId}/payment`, { method: 'POST', body: JSON.stringify({ code: guestAccessCode, method: 'scan', utr }) });
     guestResult = 'Payment screenshot submitted for admin approval.';
