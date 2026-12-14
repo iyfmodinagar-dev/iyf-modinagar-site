@@ -248,13 +248,13 @@ async function eventsView() {
   const result = await api('/api/events');
   if (currentUser.role === 'admin') {
     const resultAdmin = await api('/api/admin/events');
-    return `<h2>Events</h2><div class="card"><h3>Create event</h3><label>Name<input id="event-name" maxlength="100"></label><label>Date<input id="event-date" type="date" value="${dateInput(1)}"></label><label>Time<input id="event-time" value="6:00 PM"></label><label>Place<input id="event-place"></label><label>Points<input id="event-points" type="number" min="0" max="10000" value="10"></label><label>Fee ₹<input id="event-fee" type="number" min="0" max="100000" value="0"></label><label>Seats (0 unlimited)<input id="event-seats" type="number" min="0" max="100000" value="0"></label><label>Payment instructions<textarea id="event-info"></textarea></label><button class="b" onclick="createEvent()">Create event</button></div>
+    return `<h2>Events</h2><div class="card"><h3>Create event</h3><label>Name<input id="event-name" maxlength="100"></label><label>Date<input id="event-date" type="date" value="${dateInput(1)}"></label><label>Time<input id="event-time" value="6:00 PM"></label><label>Place<input id="event-place"></label><label>Points<input id="event-points" type="number" min="0" max="10000" value="10"></label><label>Fee ₹<input id="event-fee" type="number" min="0" max="100000" value="0"></label><label>Seats (0 unlimited)<input id="event-seats" type="number" min="0" max="100000" value="0"></label><label>Payment instructions<textarea id="event-info"></textarea></label><button class="b" onclick="createAdminEvent()">Create event</button></div>
       ${table(['Date', 'Event', 'Place', 'Time', 'Fee', 'Seats', 'Status'], resultAdmin.events.map((row) => [row.date, esc(row.name), esc(row.place || '-'), esc(row.time || '-'), row.fee ? `₹${row.fee}` : 'Free', row.seats || 'Unlimited', row.closed ? 'Closed' : 'Open']))}`;
   }
   return `<h2>Events</h2>${table(['Date', 'Event', 'Place', 'Fee', 'Status'], result.events.map((row) => [row.date, esc(row.name), esc(row.place), row.fee ? `₹${row.fee}` : 'Free', row.mine ? esc(row.mine.status) : 'Not registered']))}`;
 }
 
-async function createEvent() {
+async function createAdminEvent() {
   const name = document.getElementById('event-name').value.trim();
   if (!name) { message = 'Enter an event name.'; await draw(); return; }
   try {
@@ -383,7 +383,7 @@ window.setTab = setTab;
 window.saveSadhana = saveSadhana;
 window.doneSeva = doneSeva;
 window.assignSeva = assignSeva;
-window.createEvent = createEvent;
+window.createAdminEvent = createAdminEvent;
 window.createUser = createUser;
 window.filterDevotees = filterDevotees;
 window.toggleUser = toggleUser;
