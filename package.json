@@ -1,0 +1,13 @@
+{
+  "name": "iskcon-sadhana-backend",
+  "version": "0.4.0",
+  "private": true,
+  "description": "Backend for the ISKCON sadhana platform (zero dependencies, Node built-ins only)",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server.js",
+    "seed": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/seed.js",
+    "backup": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/backup.js",
+    "test": "node --disable-warning=ExperimentalWarning --test"
+  }
+}
